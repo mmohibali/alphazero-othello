@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Training artifacts (we will explicitly force-add selected checkpoints later)
+checkpoints/*.pt
+checkpoints/*.npz
+!checkpoints/metrics.json
+
+# Web
+web/node_modules/
+web/dist/
+web/.vite/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
