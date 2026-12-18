@@ -1,0 +1,41 @@
+[
+  {
+    "id": "gen_00",
+    "label": "Gen 0 (Untrained)",
+    "file": "models/gen_00.onnx",
+    "generation": 0,
+    "elo": 1000.0,
+    "vs_random_score": 0.45,
+    "vs_greedy_score": 0.35,
+    "size_kb": 1319.4,
+    "params": 319112,
+    "max_policy_diff": 1.28e-06,
+    "max_value_diff": 5.96e-08
+  },
+  {
+    "id": "gen_03",
+    "label": "Gen 3 (Mid-Training)",
+    "file": "models/gen_mid.onnx",
+    "generation": 3,
+    "elo": 1105.3,
+    "vs_random_score": 0.75,
+    "vs_greedy_score": 0.2,
+    "size_kb": 1326.7,
+    "params": 319112,
+    "max_policy_diff": 8.94e-07,
+    "max_value_diff": 5.66e-07
+  },
+  {
+    "id": "best",
+    "label": "Champion (Gen 5)",
+    "file": "models/best.onnx",
+    "generation": 5,
+    "elo": 1322.9,
+    "vs_random_score": 0.8,
+    "vs_greedy_score": 0.25,
+    "size_kb": 1326.7,
+    "params": 319112,
+    "max_policy_diff": 5.96e-07,
+    "max_value_diff": 3.28e-07
+  }
+]
