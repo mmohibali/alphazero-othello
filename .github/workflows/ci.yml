@@ -1,4 +1,4 @@
-name: Python CI
+name: CI
 
 on:
   push:
@@ -7,7 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  python:
+    name: Python Tests (pytest)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,7 +29,8 @@ jobs:
       - name: Run pytest suite
         run: pytest -v
 
-web:
+  web:
+    name: Web Tests & Build (Vitest + Vite)
     runs-on: ubuntu-latest
     defaults:
       run:
