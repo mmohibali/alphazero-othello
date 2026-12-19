@@ -241,6 +241,44 @@ export async function runMCTS(
     }
   }
 
+  const temp = options.temperature ?? 0;
+  if (temp > 1e-3) {
+    const actions: number[] = [];
+    const weights: number[] = [];
+    let maxLog = -Infinity;
+    for (const [action, child] of root.children.entries()) {
+      if (child.visitCount > 0) {
+        const lw = Math.log(child.visitCount) / temp;
+        actions.push(action);
+        weights.push(lw);
+        if (lw > maxLog) maxLog = lw;
+      }
+    }
+    let sum = 0;
+    const probs = weights.map((lw) => {
+      const w = Math.exp(lw - maxLog);
+      sum += w;
+      return w;
+    });
+    let r = Math.random() * sum;
+    for (let i = 0; i < actions.length; i++) {
+      r -= probs[i];
+      if (r <= 0) {
+        bestAction = actions[i];
+        break;
+      }
+    }
+  } else {
+    // Random tie-breaking among equally highest-visited moves
+    const tied: number[] = [];
+    for (const [action, child] of root.children.entries()) {
+      if (child.visitCount === maxVisits) tied.push(action);
+    }
+    if (tied.length > 1) {
+      bestAction = tied[Math.floor(Math.random() * tied.length)];
+    }
+  }
+  
   // Principal Variation
   const pv: number[] = [];
   let cursor: MCTSNode = root;
