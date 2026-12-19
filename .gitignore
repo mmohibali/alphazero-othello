@@ -13,6 +13,7 @@ checkpoints/*.npz
 web/node_modules/
 web/dist/
 web/.vite/
+*.tsbuildinfo
 
 # OS & Editors
 .DS_Store

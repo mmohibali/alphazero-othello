@@ -3,8 +3,26 @@ import { ACTION_SPACE_SIZE, NUM_SQUARES, OthelloState } from "../engine/othello"
 import { maskedSoftmax, runMCTS, type BatchEvaluator } from "../mcts/search";
 import type { WorkerRequest, WorkerResponse } from "../types/ai";
 
-let session: ort.InferenceSession | null = null;
-let loadedUrl = "";
+const sessions = new Map<string, ort.InferenceSession>();
+
+async function getSession(
+  modelUrl: string,
+  wasmBaseUrl: string
+): Promise<{ session: ort.InferenceSession; loadMs: number }> {
+  const existing = sessions.get(modelUrl);
+  if (existing) {
+    return { session: existing, loadMs: 0 };
+  }
+  const t0 = performance.now();
+  ort.env.wasm.wasmPaths = wasmBaseUrl;
+  ort.env.wasm.numThreads = 1;
+  const created = await ort.InferenceSession.create(modelUrl, {
+    executionProviders: ["wasm"],
+    graphOptimizationLevel: "all",
+  });
+  sessions.set(modelUrl, created);
+  return { session: created, loadMs: performance.now() - t0 };
+}
 
 class OnnxEvaluator implements BatchEvaluator {
   private readonly sess: ort.InferenceSession;
@@ -47,41 +65,25 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   try {
     if (msg.type === "load") {
-      const t0 = performance.now();
-      ort.env.wasm.wasmPaths = msg.wasmBaseUrl;
-      // Single-threaded WASM avoids SharedArrayBuffer / COOP-COEP restrictions on static hosts
-      ort.env.wasm.numThreads = 1;
-
-      if (loadedUrl !== msg.modelUrl || session === null) {
-        if (session) {
-          await session.release();
-          session = null;
-        }
-        session = await ort.InferenceSession.create(msg.modelUrl, {
-          executionProviders: ["wasm"],
-          graphOptimizationLevel: "all",
-        });
-        loadedUrl = msg.modelUrl;
-      }
-
+      const { loadMs } = await getSession(msg.modelUrl, msg.wasmBaseUrl);
       const resp: WorkerResponse = {
         type: "loaded",
         requestId: msg.requestId,
-        loadMs: performance.now() - t0,
+        modelUrl: msg.modelUrl,
+        loadMs,
       };
       self.postMessage(resp);
       return;
     }
 
     if (msg.type === "search") {
-      if (!session) {
-        throw new Error("ONNX model is not loaded yet.");
-      }
+      const { session } = await getSession(msg.modelUrl, msg.wasmBaseUrl);
       const state = OthelloState.deserialize(msg.state);
       const evaluator = new OnnxEvaluator(session);
       const telemetry = await runMCTS(state, evaluator, {
         numSimulations: msg.numSimulations,
         batchSize: 4,
+        temperature: msg.temperature ?? 0,
       });
       const resp: WorkerResponse = {
         type: "result",

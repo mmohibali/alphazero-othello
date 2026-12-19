@@ -36,11 +36,14 @@ export type WorkerRequest =
   | {
       type: "search";
       requestId: number;
+      modelUrl: string;
+      wasmBaseUrl: string;
       state: SerializedState;
       numSimulations: number;
+      temperature?: number;
     };
 
 export type WorkerResponse =
-  | { type: "loaded"; requestId: number; loadMs: number }
+  | { type: "loaded"; requestId: number; modelUrl: string; loadMs: number }
   | { type: "result"; requestId: number; telemetry: SearchTelemetry }
   | { type: "error"; requestId: number; message: string };

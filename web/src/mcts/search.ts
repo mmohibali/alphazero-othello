@@ -13,6 +13,7 @@ export interface MCTSOptions {
   fpuReduction?: number;
   batchSize?: number;
   virtualLoss?: number;
+  temperature?: number;
 }
 
 export interface SearchTelemetry {
