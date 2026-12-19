@@ -9,116 +9,137 @@ A from-scratch implementation of the **AlphaZero** reinforcement learning algori
 [![ONNX](https://img.shields.io/badge/ONNX_Runtime_Web-WASM-005CED?style=for-the-badge&logo=onnx&logoColor=white)](https://onnxruntime.ai/)
 [![React](https://img.shields.io/badge/React_19_+_TypeScript-Vite-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 
+<br />
+
+<div align="center">
+  <img src="docs/assets/arena-heatmap.png" alt="AlphaZero-Lite Live MCTS Analysis Arena" width="95%" />
+  <br />
+  <sub>Play against trained checkpoints in real time while inspecting the live MCTS visit heatmap, Principal Variation, and evaluation trajectory.</sub>
+</div>
+
 ---
 
-## Interface & Live MCTS Analysis
+## Highlights
 
-### Interactive Analysis Arena & Visit Heatmap
-![AlphaZero-Lite Analysis Arena](docs/assets/arena-heatmap.png)
+* **64-Bit Bitboard Engine (Python + TypeScript `BigInt`):** Parallel bitwise ray-casting (`Dumb7Fill`) with zero-loop tensor encoding, verified against canonical Othello `Perft(1–6)` counts and 200 full-game differential fuzz runs.
+* **Compact Dual-Head SE-ResNet:** 4 residual blocks with Squeeze-and-Excitation channel attention (`319,112` parameters, `~1.32 MB` ONNX) giving a `3×3` conv trunk global `8×8` board vision.
+* **PUCT MCTS with Virtual-Loss Batching:** Batched leaf evaluation (`572 sims/sec` on CPU), First Play Urgency (FPU), Dirichlet root noise, and subtree reuse.
+* **Self-Play RL + Paired Arena Gating:** 8× dihedral (`D4`) symmetry augmentation, resumable circular replay buffer, and color-swapped paired-opening gating (`≥55%` threshold) that automatically rejects weaker checkpoints.
+* **Zero-Backend Browser Inference:** Runs PyTorch-exported `.onnx` models inside a background Web Worker via **ONNX Runtime Web (WASM)** with numerical parity `< 1.3e-6`.
 
-### Endgame Telemetry & Evaluation Trajectory
-![AlphaZero-Lite Endgame](docs/assets/arena-endgame.png)
+---
 
-### Self-Play Elo Progression & Benchmark Dashboard
-![AlphaZero-Lite Elo Dashboard](docs/assets/elo-dashboard.png)
+## Interface Gallery
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/arena-endgame.png" alt="Endgame Telemetry & Eval Trajectory" />
+      <br />
+      <sub><b>Endgame Analysis</b> — Flush eval bar, advantage sparkline, scoresheet & winner detection</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/elo-dashboard.png" alt="Self-Play Elo Progression Dashboard" />
+      <br />
+      <sub><b>Elo & Training Dashboard</b> — Live Elo climb (+322.9), benchmark curves & generation audit log</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## System Architecture
 
-```text
-┌───────────────────────────────────────────────────────────────────────────┐
-│                      PYTHON SELF-PLAY TRAINING FACTORY                    │
-│                                                                           │
-│  64-Bit Bitboard Engine  ──►  PUCT MCTS (Virtual-Loss Batching, FPU)      │
-│  (Dumb7Fill, D4 8× Sym)               │                                   │
-│                                       ▼                                   │
-│  Circular Replay Buffer  ◄──  Multiprocess Self-Play Workers (spawn)      │
-│         │                                                                 │
-│         ▼                                                                 │
-│  Dual-Head SE-ResNet (319k params) ──► Paired-Opening Arena Gating (≥55%) │
-│         │                                                                 │
-│         ▼  (ONNX Export + Parity Check < 1e-6)                            │
-└─────────┼─────────────────────────────────────────────────────────────────┘
-          ▼
-┌───────────────────────────────────────────────────────────────────────────┐
-│                  ZERO-BACKEND BROWSER GUI (REACT + TS)                    │
-│                                                                           │
-│  BigInt 64-Bit Bitboard ◄──► Web Worker (ONNX Runtime Web + PUCT MCTS)    │
-│                                       │                                   │
-│  Live Visit Heatmap • Stockfish-Style Eval Bar • Principal Variation      │
-│  Checkpoint Time-Machine (Gen 0 / Gen 3 / Gen 5) • Elo Dashboard          │
-└───────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph TRAIN["Python Self-Play Training Factory"]
+        direction LR
+        BB["64-Bit Bitboard Engine<br/>Dumb7Fill · 8x D4 Sym"] --> MCTS["PUCT MCTS Engine<br/>Virtual-Loss Batching · FPU"]
+        MCTS --> SP["Multiprocess Self-Play<br/>Windows Spawn Workers"]
+        SP --> BUF["Circular Replay Buffer<br/>34,992 Augmented Samples"]
+        BUF --> NET["Dual-Head SE-ResNet<br/>319k Params · AdamW"]
+        NET --> ARENA["Paired-Opening Arena<br/>55% Promotion Gate"]
+        ARENA -.->|Promoted Champion| MCTS
+    end
+
+    ARENA -->|"ONNX Opset 18 Export<br/>Parity &lt; 1.3e-6 (~1.32 MB)"| BUNDLE["Web Model Bundle<br/>gen_00 · gen_mid · best"]
+
+    subgraph WEB["Zero-Backend Browser Studio (React 19 + TypeScript)"]
+        direction LR
+        WORKER["Web Worker Thread<br/>ONNX Runtime Web + TS MCTS"] <--> TSBB["TS BigInt Bitboard<br/>Exact Perft Parity"]
+        WORKER --> UI["Obsidian Studio UI<br/>Heatmap · Eval Bar · PV · Elo Tab"]
+    end
+
+    BUNDLE --> WORKER
+
+    style TRAIN fill:#0f172a,stroke:#334155,color:#e2e8f0
+    style WEB fill:#091f18,stroke:#10b981,color:#ecfdf5
+    style BUNDLE fill:#1e293b,stroke:#38bdf8,color:#f8fafc
 ```
 
 ---
 
-## Engineering Highlights & Verified Benchmarks
+## Verified Benchmarks & Training Progression
 
-| Component | Implementation Detail | Verified Metric |
+| Subsystem | Metric | Result |
 | :--- | :--- | :--- |
-| **Bitboard Engine** | 64-bit integer Dumb7Fill ray-casting (Python & TS `BigInt`) | **8,759 moves/sec** (`2.17×` vs 2D array) • **Perft(6) = 8,200** in `0.153s` (`53,432 nodes/sec`) |
-| **Neural Network** | 4-block Squeeze-and-Excitation ResNet (64 ch, Policy + Value heads) | **319,112 params** (`~1.32 MB` ONNX) • `2.97 ms/board` CPU eval |
-| **PUCT MCTS** | Virtual-loss leaf batching, First Play Urgency (FPU), Dirichlet noise, tree reuse | **572 sims/sec** at `batch_size=4` (`1.92×` speedup vs `batch_size=1`) |
-| **Self-Play Training** | 6 generations, 72 games, 8× D4 dihedral symmetry (`34,992` samples) | **+322.9 Elo** (`1000.0 → 1322.9`), **90% vs Random** (up from 45%), **80% (8W–2L)** Gen 5 vs Gen 0 paired |
-| **Arena Gating** | Color-swapped paired-opening matches (`≥55%` promotion gate) | Promoted 4/6 generations; rejected regressions in Gen 02 & Gen 06 |
-| **ONNX Export** | Single-file opset 18 export (`gen_00`, `gen_mid`, `best`) | Numerical parity: **Policy ≤ `1.3e-6`**, **Value ≤ `5.7e-7`** |
-| **Automated Tests** | Perft(1–6), 200-game differential fuzzing, tactical puzzles, parity, Vitest | **42 / 42 tests passing** (`38 pytest` + `4 vitest`) in GitHub Actions CI |
+| **Bitboard Engine** | Random rollout throughput | **8,759 moves/sec** (`2.17×` faster than 2D array oracle) |
+| **Bitboard Correctness** | Canonical `Perft(6)` | **8,200 leaf nodes** in `0.153s` (`53,432 nodes/sec`) |
+| **SE-ResNet Footprint** | Parameters / ONNX size / CPU eval | **319,112 params** · **~1.32 MB** · **2.97 ms/board** |
+| **PUCT MCTS Batching** | `batch_size=4` vs `batch_size=1` | **572 sims/sec** (`1.92×` speedup on CPU) |
+| **Self-Play Elo Climb** | 6 generations (72 games, 34,992 D4 samples) | **1000.0 → 1322.9 Elo (+322.9)** · 4/6 promoted (Gen 2 & Gen 6 gated) |
+| **Head-to-Head Strength** | Champion (Gen 5) vs Baselines | **90% vs Random** (up from 45%) · **80% (8W–2L)** vs Gen 0 (paired) |
+| **ONNX Export Parity** | Max abs diff vs PyTorch (`B=1`, `B=8`) | Policy **`≤ 1.3e-6`** · Value **`≤ 5.7e-7`** |
+| **Automated CI Suite** | GitHub Actions (`pytest` + `vitest`) | **42 / 42 passing** (`38 Python` + `4 TypeScript`) |
 
 ---
 
-## Key Features in the Web App
+## Quick Start
 
-* **Real-Time MCTS Visit Heatmap:** Legal squares glow proportional to MCTS visit counts, with hover inspection showing Visit Count ($N$), Neural Policy Prior ($P$), and backed-up Value ($Q$).
-* **Checkpoint Time-Machine:** Switch seamlessly between **Gen 0 (Untrained)**, **Gen 3 (Mid-Training)**, and **Champion (Gen 5)**—or pit two different checkpoints head-to-head in **AI vs. AI** mode.
-* **Grandmaster Telemetry Dock:** Flush Stockfish-style Eval Bar, live **Advantage Trajectory** sparkline across the full match, Principal Variation readout, clickable candidate-move table, and 2-column tournament scoresheet.
-* **Client-Side Web Worker Execution:** All ONNX Runtime Web WASM inference and MCTS simulations run on a background thread so 3D disc flip animations stay locked at 60 FPS.
-
----
-
-## Local Setup & Commands
-
-### 1. Python Engine, Tests & Training
+### Python Engine, Tests & Self-Play Training
 ```bash
 python -m venv .venv
 # Windows: .\.venv\Scripts\Activate.ps1  |  macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 
-# Run all 38 Python tests (Perft, fuzzing, MCTS puzzles, training, ONNX parity)
+# Run all 38 Python tests (Perft 1-6, 200-game fuzzing, MCTS puzzles, ONNX parity)
 pytest
 
-# Run bitboard speed benchmark
+# Benchmark bitboard throughput vs 2D array reference
 python -m scripts.benchmark_engine
 
-# Continue self-play training from existing checkpoints (--resume)
+# Continue training from existing checkpoints (--resume) and re-export ONNX models
 python -m scripts.train --resume --generations 4 --games-per-gen 16 --self-play-sims 48 --workers 4
-
-# Export updated checkpoints + manifest to the web app
 python -m scripts.export_web_models
 ```
 
-### 2. React + ONNX Runtime Web UI
+### React + ONNX Runtime Web UI
 ```bash
 cd web
 npm install
 npm test        # Run TypeScript BigInt bitboard & MCTS Vitest suite
-npm run dev     # Launch local development server
+npm run dev     # Start local dev server
 npm run build   # Type-check and build production bundle
 ```
 
 ---
 
-## Repository Structure
+<details>
+<summary><b>Repository Structure & Tech Stack</b></summary>
 
 ```text
 alphazero-othello/
-├── engine/         # 64-bit Python bitboard Othello engine & D4 symmetries
-├── model/          # Dual-head SE-ResNet, AlphaZero loss & ONNX exporter
-├── mcts/           # PUCT MCTS with FPU, Dirichlet noise & virtual-loss batching
+├── engine/         # 64-bit Python bitboard Othello engine & D4 dihedral symmetries
+├── model/          # Dual-head SE-ResNet, AlphaZero joint loss & ONNX exporter
+├── mcts/           # PUCT MCTS with FPU, Dirichlet root noise & virtual-loss batching
 ├── training/       # Circular replay buffer, multiprocess self-play & AdamW trainer
-├── eval/           # Random/PositionalGreedy baselines, paired Arena, Elo & plotting
-├── scripts/        # CLI tools for training, benchmarking & ONNX web bundling
-├── tests/          # 38 pytest unit, fuzz, tactical & numerical parity tests
+├── eval/           # Random/PositionalGreedy bots, paired-opening Arena & Elo plotter
+├── scripts/        # CLI entrypoints for training, benchmarking & ONNX web bundling
+├── tests/          # 38 pytest unit, differential fuzz, tactical & parity tests
 ├── web/            # React 19 + TypeScript + Tailwind v4 + ONNX Runtime Web UI
 └── .github/        # CI (pytest + vitest + vite build) & GitHub Pages auto-deploy
 ```
+
+**Core Stack:** Python 3.11+ · PyTorch · NumPy · ONNX / ONNX Runtime Web · React 19 · TypeScript · Tailwind CSS v4 · Vite · Vitest · Pytest · GitHub Actions
+
+</details>
